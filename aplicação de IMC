@@ -1,0 +1,159 @@
+import sqlite3
+from datetime import datetime
+
+DB_NAME = "pacientes_imc.db"
+
+
+def conectar():
+    return sqlite3.connect(DB_NAME)
+
+
+def criar_tabela():
+    with conectar() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS registros_imc (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nome TEXT NOT NULL,
+                peso REAL NOT NULL,
+                altura REAL NOT NULL,
+                imc REAL NOT NULL,
+                classificacao TEXT NOT NULL,
+                data_registro TEXT NOT NULL
+            )
+        """)
+        conn.commit()
+
+
+def calcular_imc(peso: float, altura: float) -> tuple[float, str]:
+    imc = peso / (altura ** 2)
+    if imc < 18.5:
+        classificacao = "Abaixo do peso"
+    elif imc < 25.0:
+        classificacao = "Peso normal"
+    elif imc < 30.0:
+        classificacao = "Sobrepeso"
+    elif imc < 35.0:
+        classificacao = "Obesidade Grau I"
+    elif imc < 40.0:
+        classificacao = "Obesidade Grau II"
+    else:
+        classificacao = "Obesidade Grau III"
+    return round(imc, 2), classificacao
+
+
+def cadastrar_paciente():
+    print("\n--- Novo Cálculo de IMC ---")
+    nome = input("Nome do paciente: ").strip()
+    if not nome:
+        print("Erro: O nome não pode ficar vazio.")
+        return
+
+    try:
+        peso = float(input("Peso (kg) [ex: 72.5]: ").replace(",", "."))
+        altura = float(input("Altura (m) [ex: 1.75]: ").replace(",", "."))
+        if peso <= 0 or altura <= 0:
+            print("Erro: Peso e altura devem ser maiores que zero.")
+            return
+    except ValueError:
+        print("Erro: Digite apenas valores numéricos válidos.")
+        return
+
+    imc, classificacao = calcular_imc(peso, altura)
+    data_atual = datetime.now().strftime("%d/%m/%Y %H:%M")
+
+    with conectar() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO registros_imc (nome, peso, altura, imc, classificacao, data_registro)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (nome, peso, altura, imc, classificacao, data_atual))
+        conn.commit()
+
+    print(f"\nResultado para {nome}: IMC = {imc} ({classificacao})")
+    print("Registro salvo com sucesso no banco de dados!")
+
+
+def listar_registros():
+    print("\n--- Histórico de Pacientes ---")
+    with conectar() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, nome, peso, altura, imc, classificacao, data_registro FROM registros_imc")
+        registros = cursor.fetchall()
+
+    if not registros:
+        print("Nenhum registro encontrado.")
+        return
+
+    for reg in registros:
+        print(
+            f"ID: {reg[0]} | Paciente: {reg[1]} | Peso: {reg[2]}kg | "
+            f"Altura: {reg[3]}m | IMC: {reg[4]} ({reg[5]}) | Data: {reg[6]}"
+        )
+
+
+def buscar_por_nome():
+    termo = input("\nDigite o nome do paciente para buscar: ").strip()
+    with conectar() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id, nome, imc, classificacao, data_registro FROM registros_imc WHERE nome LIKE ?",
+            (f"%{termo}%",)
+        )
+        resultados = cursor.fetchall()
+
+    if not resultados:
+        print("Nenhum paciente encontrado com esse nome.")
+        return
+
+    for r in resultados:
+        print(f"ID: {r[0]} | Paciente: {r[1]} | IMC: {r[2]} ({r[3]}) | Data: {r[4]}")
+
+
+def excluir_registro():
+    listar_registros()
+    try:
+        id_registro = int(input("\nDigite o ID do registro que deseja excluir: "))
+    except ValueError:
+        print("ID inválido.")
+        return
+
+    with conectar() as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM registros_imc WHERE id = ?", (id_registro,))
+        conn.commit()
+        if cursor.rowcount > 0:
+            print("Registro excluído com sucesso.")
+        else:
+            print("ID não encontrado.")
+
+
+def menu():
+    criar_tabela()
+    while True:
+        print("\n=== SISTEMA DE CÁLCULO DE IMC ===")
+        print("1. Calcular e salvar novo IMC")
+        print("2. Listar todos os registros")
+        print("3. Buscar paciente por nome")
+        print("4. Excluir registro")
+        print("0. Sair")
+
+        opcao = input("Escolha uma opção: ").strip()
+
+        if opcao == "1":
+            cadastrar_paciente()
+        elif opcao == "2":
+            listar_registros()
+        elif opcao == "3":
+            buscar_por_nome()
+        elif opcao == "4":
+            excluir_registro()
+        elif opcao == "0":
+            print("Encerrando o sistema...")
+            break
+        else:
+            print("Opção inválida. Tente novamente.")
+
+
+if __name__ == "__main__":
+    menu()
